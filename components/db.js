@@ -3,7 +3,7 @@ const name = process.env.DB_NAME
 
 
 class DB {
-  constructor({ User, Session, Affiliation, Product, Activation, Banner, Promo, Prom, Plan, Token, Transaction, Tree, Collect, OfficeCollect, Office, Recharge, Closed }) {
+  constructor({ User, Session, Affiliation, Product, Activation, Banner, Promo, Prom, Plan, Token, Transaction, Tree, Collect, OfficeCollect, Office, Recharge, Closed, StorePromotion }) {
     this.User        = User
     this.Session     = Session
     this.Affiliation = Affiliation
@@ -21,6 +21,7 @@ class DB {
     this.Office      = Office
     this.Recharge    = Recharge
     this.Closed      = Closed
+    this.StorePromotion = StorePromotion
   }
 }
 
@@ -482,6 +483,34 @@ class Closed {
   }
 }
 
+class StorePromotion {
+  async find(query = {}) {
+    const { db } = await require('../lib/mongodb').connectToDatabase()
+    const promos = await db.collection('store_promotions').find(query).toArray()
+    return promos
+  }
+  async findOne(query) {
+    const { db } = await require('../lib/mongodb').connectToDatabase()
+    const promo = await db.collection('store_promotions').findOne(query)
+    return promo
+  }
+  async insert(promo) {
+    const { db } = await require('../lib/mongodb').connectToDatabase()
+    await db.collection('store_promotions').insertOne(promo)
+    return
+  }
+  async update(query, values) {
+    const { db } = await require('../lib/mongodb').connectToDatabase()
+    await db.collection('store_promotions').updateOne(query, { $set: values })
+    return
+  }
+  async delete(query) {
+    const { db } = await require('../lib/mongodb').connectToDatabase()
+    await db.collection('store_promotions').deleteOne(query)
+    return
+  }
+}
+
 module.exports = new DB({
   User:        new User(),
   Session:     new Session(),
@@ -500,4 +529,5 @@ module.exports = new DB({
   Office:      new Office(),
   Recharge:    new Recharge(),
   Closed:      new Closed(),
+  StorePromotion: new StorePromotion(),
 })

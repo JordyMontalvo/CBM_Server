@@ -393,16 +393,18 @@ export default async (req, res) => {
 
       const office = await Office.findOne({ id: office_id });
 
-      products.forEach((p, i) => {
-        if (office.products[i]) office.products[i].total -= products[i].total;
-      });
+      if (office && Array.isArray(office.products)) {
+        products.forEach((p, i) => {
+          if (!p.is_promo && office.products[i]) office.products[i].total -= products[i].total;
+        });
 
-      await Office.update(
-        { id: office_id },
-        {
-          products: office.products,
-        }
-      );
+        await Office.update(
+          { id: office_id },
+          {
+            products: office.products,
+          }
+        );
+      }
 
       const upgrade_arr = user.upgrade_arr || [0, 0];
       const upgrade_pos = user.upgrade_pos || 0;
@@ -515,16 +517,18 @@ export default async (req, res) => {
 
       const office = await Office.findOne({ id: office_id });
 
-      products.forEach((p, i) => {
-        if (office.products[i]) office.products[i].total += products[i].total;
-      });
+      if (office && Array.isArray(office.products)) {
+        products.forEach((p, i) => {
+          if (!p.is_promo && office.products[i]) office.products[i].total += products[i].total;
+        });
 
-      await Office.update(
-        { id: office_id },
-        {
-          products: office.products,
-        }
-      );
+        await Office.update(
+          { id: office_id },
+          {
+            products: office.products,
+          }
+        );
+      }
     }
 
     if (action == "change") {

@@ -1,5 +1,6 @@
 import db  from "../../../components/db"
 import lib from "../../../components/lib"
+import { getUserPromotionState, validateOrderPromotions } from "../../../lib/promotionsHelper"
 
 const { User, Session, Product, Activation, Office, Transaction } = db
 const { error, success, midd, map, rand, acum } = lib
@@ -75,6 +76,13 @@ export default async (req, res) => {
     const allOffices = await Office.find({})
     const offices = allOffices.filter(office => office.active !== false)
 
+    // Estado de promociones quincenales para la tienda
+    let promoState = { promotions: [], previousEligibleAmount: 0 }
+    try {
+      promoState = await getUserPromotionState(user.id)
+    } catch (err) {
+      console.error('Error calculando cupos de promoción:', err)
+    }
 
     // response
     return res.json(success({
@@ -95,24 +103,36 @@ export default async (req, res) => {
 
       balance,
      _balance,
+
+      // Promociones en tienda
+      promotions: promoState.promotions || [],
+      previous_eligible_amount: promoState.previousEligibleAmount || 0,
     }))
   }
 
   if(req.method == 'POST') {
 
     let { products, office, check, voucher, pay_method, bank, date, voucher_number, voucher2, voucher_number2 } = req.body
-    // let { products, voucher, office } = req.body
 
-    // console.log({ products })
-    // const points = products.reduce((a, b) => a + b.points * b.total, 0)
-    const points = products.reduce((a, b) => a + (b.val ? b.val : b.price) * b.total, 0)
+    if (!Array.isArray(products) || products.length === 0) {
+      return res.json(error('Debe seleccionar al menos un producto'))
+    }
 
-    const total  = products.reduce((a, b) => a + b.total, 0)
-    // const _total = products.reduce((a, b) => a + (b.desc ? b.total : 0), 0)
-    // console.log({ _total })
+    // Validar promociones, tramos quincenales y cupos en el servidor
+    try {
+      const validation = await validateOrderPromotions({ userId: user.id, products })
+      if (!validation.valid) {
+        return res.json(error(validation.msg || 'Error al validar las promociones'))
+      }
+      products = validation.sanitizedProducts
+    } catch (err) {
+      console.error('Error en validación de promociones:', err)
+      return res.json(error('Error al procesar las promociones: ' + err.message))
+    }
 
-
-    let price = products.reduce((a, b) => a + b.price * b.total, 0)
+    const points = products.reduce((a, b) => a + (b.val !== undefined && b.val !== null ? Number(b.val) : Number(b.price)) * (Number(b.total) || 0), 0)
+    const total  = products.reduce((a, b) => a + (Number(b.total) || 0), 0)
+    let price = products.reduce((a, b) => a + (Number(b.price) || 0) * (Number(b.total) || 0), 0)
 
     // let __total = _total
     // if(__total % 2) {
@@ -184,6 +204,7 @@ export default async (req, res) => {
       office,
       status: 'pending',
       delivered: false,
+      closed: false,
 
       pay_method,
       bank,
