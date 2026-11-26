@@ -127,6 +127,8 @@ const Invoice = async (req, res) => {
     products,
     user,
     office,
+    // Fecha de compra del pedido: la boleta debe mostrar esta, no la de hoy.
+    date: (activation || affiliation).date || null,
   }))
 }
 
