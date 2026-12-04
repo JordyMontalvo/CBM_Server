@@ -74,9 +74,27 @@ class User {
 }
 
 class Session {
+  // Al buscar por value (como hacen todos los endpoints de la app) se aplica
+  // lib/sessionPolicy.js: una sesión con más de 15 min sin actividad se borra y
+  // se responde como inexistente, así el endpoint contesta "invalid session".
+  // Mientras se usa, last_seen_at se refresca como máximo una vez por minuto.
   async findOne(query) {
     const { db } = await require('../lib/mongodb').connectToDatabase()
     const session = await db.collection('sessions').findOne(query)
+    if (!session || !query || query.value === undefined) return session
+
+    const { evaluateSession } = require('../lib/sessionPolicy')
+    const now = new Date()
+    const { valid, touch } = evaluateSession(session, now)
+
+    if (!valid) {
+      await db.collection('sessions').deleteOne({ _id: session._id })
+      return null
+    }
+    if (touch) {
+      await db.collection('sessions').updateOne({ _id: session._id }, { $set: { last_seen_at: now } })
+      session.last_seen_at = now
+    }
     return session
   }
   async insert(session) {

@@ -76,6 +76,9 @@ const Register = async (req, res) => {
   await Session.insert({
     id: id,
     value: session,
+    // Marcas para el vencimiento por inactividad (lib/sessionPolicy.js)
+    created_at:   new Date(),
+    last_seen_at: new Date(),
   })
 
 

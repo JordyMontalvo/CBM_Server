@@ -28,6 +28,9 @@ const Login = async (req, res) => {
     id:     user.id,
     value:  session,
     office_id,
+    // Marcas para el vencimiento por inactividad (lib/sessionPolicy.js)
+    created_at:   new Date(),
+    last_seen_at: new Date(),
   })
 
   // response
