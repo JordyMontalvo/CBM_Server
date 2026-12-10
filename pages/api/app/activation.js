@@ -134,6 +134,11 @@ export default async (req, res) => {
       return res.json(error('Error al procesar las promociones: ' + err.message))
     }
 
+    // Las promociones, igual que el descuento, no se pagan con saldo
+    if (check && products.some(p => p.is_promo && Number(p.total) > 0)) {
+      return res.json(error('Los pedidos con promoción no permiten usar saldo'))
+    }
+
     const points = products.reduce((a, b) => a + (b.val !== undefined && b.val !== null ? Number(b.val) : Number(b.price)) * (Number(b.total) || 0), 0)
     const total  = products.reduce((a, b) => a + (Number(b.total) || 0), 0)
     let price = products.reduce((a, b) => a + (Number(b.price) || 0) * (Number(b.total) || 0), 0)
