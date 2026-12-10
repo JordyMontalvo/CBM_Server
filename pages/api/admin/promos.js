@@ -35,6 +35,18 @@ export default async (req, res) => {
     const { id, img, pos } = req.body
     console.log({ id, img, pos })
 
+    // Textos del banner de descuentos
+    const { desc_title, desc_text } = req.body
+    if (desc_title !== undefined || desc_text !== undefined) {
+      const title = String(desc_title || '').trim()
+      const text  = String(desc_text || '').trim()
+      if (title.length > 100) return res.json(error('El título admite hasta 100 caracteres'))
+      if (text.length > 500)  return res.json(error('El texto admite hasta 500 caracteres'))
+
+      await Banner.update({ id }, { desc_title: title, desc_text: text })
+      return res.json(success())
+    }
+
     if(pos == 1) await Banner.update({ id }, { img })
     if(pos == 2) await Banner.update({ id }, { img2: img })
     if(pos == 3) await Banner.update({ id }, { img3: img })

@@ -1,8 +1,9 @@
 import db  from "../../../components/db"
 import lib from "../../../components/lib"
 import { getUserPromotionState, validateOrderPromotions } from "../../../lib/promotionsHelper"
+import { priceProduct, hasDiscounts, buildOrderLines } from "../../../lib/storePricing"
 
-const { User, Session, Product, Activation, Office, Transaction } = db
+const { User, Session, Product, Activation, Office, Transaction, Banner } = db
 const { error, success, midd, map, rand, acum } = lib
 
 
@@ -22,36 +23,8 @@ export default async (req, res) => {
   // get plans
   let _products = await Product.find({})
 
-  let i
-
-  if(user.plan == 'pre-basic')    i = 0
-  if(user.plan == 'basic')    i = 1
-  if(user.plan == 'standard') i = 2
-  if(user.plan == 'business') i = 3
-  if(user.plan == 'master')   i = 4
-  console.log({i})
-
-  _products.forEach(p => {
-
-    // Solo usuarios con activación full (>=100 puntos) obtienen descuentos
-    if(user.activated) {
-
-      if(p.desc_price) {
-        p.price = p.desc_price[i]
-      } else {
-        p.price = p.price[i]
-      }
-
-      if(p.val_desc) {
-        p.val = p.val_desc
-      }
-
-    } else {
-      p.price = p.price[i]
-    }
-
-    if(!p.price) p.price = 0
-  })
+  const catalog = _products
+  _products = catalog.map(p => priceProduct(p, user))
 
   const profit = user.profit ? user.profit : 0
 
@@ -84,6 +57,16 @@ export default async (req, res) => {
       console.error('Error calculando cupos de promoción:', err)
     }
 
+    // Banner de descuentos: solo socio calificado y con productos en descuento
+    let discountBanner = null
+    if (hasDiscounts(_products)) {
+      const banner = (await Banner.findOne({})) || {}
+      discountBanner = {
+        title: banner.desc_title || (banner.desc_text ? '' : 'Precios con descuento'),
+        text:  banner.desc_text || '',
+      }
+    }
+
     // response
     return res.json(success({
       name:       user.name,
@@ -97,6 +80,7 @@ export default async (req, res) => {
       tree:       user.tree,
       
       products:  _products,
+      discount_banner: discountBanner,
       points:     user.points,
       profit,
       offices,
@@ -117,6 +101,26 @@ export default async (req, res) => {
     if (!Array.isArray(products) || products.length === 0) {
       return res.json(error('Debe seleccionar al menos un producto'))
     }
+
+    const discount = req.body.discount === true
+
+    if (discount && !user.activated) {
+      return res.json(error('Aún no calificas para comprar con descuento'))
+    }
+    if (discount && check) {
+      return res.json(error('La compra con descuento no permite usar saldo'))
+    }
+    if (discount && !['bank', 'cash', 'card'].includes(pay_method)) {
+      return res.json(error('Seleccione Medio de Pago'))
+    }
+
+    // Los importes salen de la base, nunca del cliente
+    const order = buildOrderLines({ lines: products, catalog, user, discount })
+    if (order.error) return res.json(error(order.error))
+    if (order.products.length === 0) {
+      return res.json(error('Debe seleccionar al menos un producto'))
+    }
+    products = order.products
 
     // Validar promociones, tramos quincenales y cupos en el servidor
     try {
@@ -198,6 +202,7 @@ export default async (req, res) => {
       total,
       // _total,
       check,
+      discount,
       voucher,
       transactions,
       amounts,

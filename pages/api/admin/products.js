@@ -16,6 +16,37 @@ function parseImg(value) {
 }
 
 
+// Campos opcionales del producto. Ausente = no tocar; vacío = quitar.
+const NUMBER_FIELDS = {
+  public_price: { label: 'El precio público', max: Infinity },
+  desc_percent: { label: 'El porcentaje de descuento', max: 100 },
+}
+
+function parseExtras(data) {
+  const set = {}
+  const unset = {}
+
+  for (const [field, { label, max }] of Object.entries(NUMBER_FIELDS)) {
+    const value = data[field]
+    if (value === undefined) continue
+    if (value === null || value === '') { unset[field] = ''; continue }
+    const number = Number(value)
+    if (!Number.isFinite(number) || number < 0 || number > max) {
+      return { error: `${label} no es válido` }
+    }
+    set[field] = number
+  }
+
+  if (data.description !== undefined) {
+    const description = String(data.description || '').trim()
+    if (description.length > 500) return { error: 'La descripción admite hasta 500 caracteres' }
+    if (description) set.description = description
+    else unset.description = ''
+  }
+
+  return { set, unset }
+}
+
 export default async (req, res) => {
   // CORS headers directos
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -53,6 +84,10 @@ export default async (req, res) => {
 
       const image = parseImg(req.body.data._img)
       if (image.invalid) return res.json(error('El enlace de la imagen no es válido'))
+      const extras = parseExtras(req.body.data)
+      if (extras.error) return res.json(error(extras.error))
+      if (Object.keys(extras.set).length)   await Product.update({ id }, extras.set)
+      if (Object.keys(extras.unset).length) await Product.un_update({ id }, extras.unset)
       if (image.img)    await Product.update({ id }, { img: image.img })
       if (image.remove) await Product.un_update({ id }, { img: '' })
 
@@ -120,7 +155,11 @@ export default async (req, res) => {
 
     if (action == 'add') { ; console.log('add ...')
 
-      const { name, type, price, aff_price_check, aff_price } = req.body.data
+      const { name, type, price, aff_price_check, aff_price, desc_price_check, desc_price } = req.body.data
+
+      const extras = parseExtras(req.body.data)
+      if (extras.error) return res.json(error(extras.error))
+      const optional = { ...extras.set, ...(desc_price_check ? { desc_price } : {}) }
 
       const image = parseImg(req.body.data.img)
       if (image.invalid) return res.json(error('El enlace de la imagen no es válido'))
@@ -134,6 +173,7 @@ export default async (req, res) => {
           price,
           aff_price,
           ...img,
+          ...optional,
         })
       } else {
         await Product.insert({
@@ -142,6 +182,7 @@ export default async (req, res) => {
           type: type,
           price,
           ...img,
+          ...optional,
         })
       }
       
