@@ -1,6 +1,7 @@
 import db from "../../../components/db";
 import lib from "../../../components/lib";
 import cache from "../../../components/cache";
+import { moveStock } from "../../../lib/officeStock"
 
 const { Office, Product, Recharge } = db;
 const { success, midd } = lib;
@@ -117,9 +118,7 @@ export default async (req, res) => {
         return res.json({ error: true, msg: "Oficina no encontrada" });
       }
 
-      requestProducts.forEach((p, i) => {
-        office.products[i].total += requestProducts[i].total;
-      });
+      moveStock(office.products, requestProducts, 1);
 
       await Office.update({ id }, { products: office.products });
 

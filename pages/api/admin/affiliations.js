@@ -2,6 +2,7 @@ import db from "../../../components/db";
 import lib from "../../../components/lib";
 import { connectToDatabase } from '../../../lib/mongodb';
 import { updateTotalPointsCascade } from '../../../components/lib'
+import { moveStock } from "../../../lib/officeStock"
 
 const URL = process.env.DB_URL;
 const name = process.env.DB_NAME;
@@ -460,9 +461,7 @@ const handler = async (req, res) => {
       const products = affiliation.products;
       const office = await Office.findOne({ id: office_id });
 
-      products.forEach((p, i) => {
-        if (office.products[i]) office.products[i].total -= products[i].total;
-      });
+      moveStock(office.products, products, -1);
 
       await Office.update(
         { id: office_id },
@@ -547,9 +546,7 @@ const handler = async (req, res) => {
       const products = affiliation.products;
       const office = await Office.findOne({ id: office_id });
 
-      products.forEach((p, i) => {
-        if (office.products[i]) office.products[i].total += products[i].total;
-      });
+      moveStock(office.products, products, 1);
 
       await Office.update(
         { id: office_id },

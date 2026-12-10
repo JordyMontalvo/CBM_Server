@@ -34,11 +34,12 @@ export default async (req, res) => {
     const products = await Product.find({})
 
 
-    office.products = office.products.map(p => {
+    // El inventario puede conservar productos ya eliminados del catálogo
+    office.products = office.products.filter(p => {
       const product = products.find(e => e.id == p.id)
-      p.name = product.name
+      if (product) p.name = product.name
 
-      return p
+      return !!product
     })
 
     // response
