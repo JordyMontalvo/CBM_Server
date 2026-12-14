@@ -1,5 +1,6 @@
 import { ObjectId } from 'mongodb';
 import { connectToDatabase } from '../../../lib/mongodb';
+import { getSessionFromRequest, getAdminSession } from '../../../lib/adminAuth';
 import { exec } from 'child_process';
 import { promisify } from 'util';
 import fs from 'fs';
@@ -198,6 +199,11 @@ export default async (req, res) => {
   const { action } = req.body || {};
 
   try {
+    // Solo administradores con sesión válida: la copia lleva los datos de todos los socios.
+    if (!(await getAdminSession(getSessionFromRequest(req)))) {
+      return res.status(401).json({ error: true, msg: 'Sesión inválida' });
+    }
+
     const mongoUri = process.env.DB_URL;
     
     

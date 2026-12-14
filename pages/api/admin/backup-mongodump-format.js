@@ -1,4 +1,5 @@
 import { connectToDatabase } from '../../../lib/mongodb';
+import { getSessionFromRequest, getAdminSession } from '../../../lib/adminAuth';
 import { exec } from 'child_process';
 import { promisify } from 'util';
 import fs from 'fs';
@@ -25,13 +26,17 @@ export default async (req, res) => {
 
   console.log("=== BACKUP MONGODUMP FORMAT ENDPOINT ===");
   console.log("Request method:", req.method);
-  console.log("Request headers:", req.headers);
   
   // Configurar timeout más largo para backup
   req.setTimeout(600000); // 10 minutos
   res.setTimeout(600000); // 10 minutos
   
   try {
+    // Solo administradores con sesión válida: la copia lleva los datos de todos los socios.
+    if (!(await getAdminSession(getSessionFromRequest(req)))) {
+      return res.status(401).json({ error: true, msg: 'Sesión inválida' });
+    }
+
     // Usar directorio temporal del sistema
     const tempDir = require('os').tmpdir();
     const backupDir = path.join(tempDir, 'cbm-backups');

@@ -2,6 +2,7 @@ import bcrypt from "bcrypt";
 import db from "../../../components/db";
 import lib from "../../../components/lib";
 import { connectToDatabase } from '../../../lib/mongodb';
+import { getSessionFromRequest, getAdminSession } from '../../../lib/adminAuth';
 import { updateTotalPointsCascade } from '../../../components/lib'
 import { exec } from 'child_process';
 import { promisify } from 'util';
@@ -476,6 +477,10 @@ const handler = async (req, res) => {
     }
 
     if (action == "download-backup") {
+      if (!(await getAdminSession(getSessionFromRequest(req)))) {
+        return res.status(401).json(error("Sesión inválida"));
+      }
+
       console.log("=== DOWNLOAD-BACKUP ===");
       
       try {
