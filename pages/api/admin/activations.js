@@ -244,6 +244,38 @@ export default async (req, res) => {
 
       const activations = await activationsCursor.toArray();
 
+      // Totales de TODO lo filtrado (no solo de esta página). Precio y puntos
+      // pueden venir como texto o faltar: se convierten y lo inválido cuenta 0.
+      const num = (field) => ({
+        $convert: { input: field, to: "double", onError: 0, onNull: 0 },
+      });
+      const [sums] = await db
+        .collection("activations")
+        .aggregate([
+          { $match: finalQuery },
+          {
+            $group: {
+              _id: null,
+              price: { $sum: num("$price") },
+              points: { $sum: num("$points") },
+              approvedPrice: {
+                $sum: { $cond: [{ $eq: ["$status", "approved"] }, num("$price"), 0] },
+              },
+              approvedPoints: {
+                $sum: { $cond: [{ $eq: ["$status", "approved"] }, num("$points"), 0] },
+              },
+            },
+          },
+        ])
+        .toArray();
+      const round2 = (v) => Math.round((v || 0) * 100) / 100;
+      const totals = {
+        price: round2(sums && sums.price),
+        points: round2(sums && sums.points),
+        approvedPrice: round2(sums && sums.approvedPrice),
+        approvedPoints: round2(sums && sums.approvedPoints),
+      };
+
       console.log("Type of page:", typeof page, "Value:", page);
       console.log("Type of limit:", typeof limit, "Value:", limit);
       console.log("Skip value:", skip);
@@ -285,6 +317,7 @@ export default async (req, res) => {
         lib.success({
           activations: enrichedActivations,
           total: totalActivations,
+          totals,
           totalPages: Math.ceil(totalActivations / limitNum),
           currentPage: pageNum,
         })
