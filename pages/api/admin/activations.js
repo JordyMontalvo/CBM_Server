@@ -2,6 +2,7 @@ import db from "../../../components/db";
 import lib from "../../../components/lib";
 import { connectToDatabase } from '../../../lib/mongodb';
 import { updateTotalPointsCascade } from '../../../components/lib'
+import { dateRangeQuery } from '../../../lib/dateRange'
 import { moveStock } from "../../../lib/officeStock"
 
 const URL = process.env.DB_URL; // Asegúrate de que esta variable esté definida correctamente
@@ -194,30 +195,16 @@ export default async (req, res) => {
       }
 
       // Construir la consulta final combinando filtros
+      // Con búsqueda se filtra siempre por los usuarios encontrados: si no hay
+      // ninguno, no debe salir nada (antes se mostraban todas las activaciones).
       let finalQuery = {
         ...q[filter], // Aplicar el filtro de estado (pending, all, etc.)
-        ...(userIds.length > 0 && { userId: { $in: userIds } }) // Filtro de usuarios si hay búsqueda
+        ...(search && { userId: { $in: userIds } }),
       };
 
       // Añadir filtro de fechas si se proporcionan
-      if (startDate || endDate) {
-        const dateFilter = {};
-        
-        if (startDate) {
-          dateFilter.$gte = new Date(startDate);
-        }
-        
-        if (endDate) {
-          // Añadir 23:59:59 al final del día para incluir todo el día
-          const endOfDay = new Date(endDate);
-          endOfDay.setHours(23, 59, 59, 999);
-          dateFilter.$lte = endOfDay;
-        }
-        
-        if (Object.keys(dateFilter).length > 0) {
-          finalQuery.date = dateFilter;
-        }
-      }
+      const dateFilter = dateRangeQuery(startDate, endDate);
+      if (dateFilter) finalQuery.date = dateFilter;
 
       // Optimizar la consulta para reducir uso de memoria
       // Primero contar el total sin ordenar

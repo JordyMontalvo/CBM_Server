@@ -3,6 +3,7 @@ import lib from "../../../components/lib";
 import { connectToDatabase } from '../../../lib/mongodb';
 import { updateTotalPointsCascade } from '../../../components/lib'
 import { moveStock } from "../../../lib/officeStock"
+import { dateRangeQuery } from "../../../lib/dateRange";
 
 const URL = process.env.DB_URL;
 const name = process.env.DB_NAME;
@@ -133,30 +134,8 @@ const handler = async (req, res) => {
       let affiliationsQuery = { ...qq };
       
       // Añadir filtro de fechas si se proporcionan
-      if (startDate || endDate) {
-        const dateFilter = {};
-        
-        if (startDate) {
-          const startDateObj = new Date(startDate);
-          if (!isNaN(startDateObj.getTime())) {
-            dateFilter.$gte = startDateObj;
-          }
-        }
-        
-        if (endDate) {
-          const endDateObj = new Date(endDate);
-          if (!isNaN(endDateObj.getTime())) {
-            // Añadir 23:59:59 al final del día para incluir todo el día
-            endDateObj.setHours(23, 59, 59, 999);
-            dateFilter.$lte = endDateObj;
-          }
-        }
-        
-        if (Object.keys(dateFilter).length > 0) {
-          affiliationsQuery.date = dateFilter;
-        }
-        
-      }
+      const dateFilter = dateRangeQuery(startDate, endDate);
+      if (dateFilter) affiliationsQuery.date = dateFilter;
       
       if (search) {
         const searchLower = search.toLowerCase().trim();
