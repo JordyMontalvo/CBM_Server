@@ -61,11 +61,13 @@ function find(id, i) {
 
 function is_upgrade(user, plans, total) {
   const i = plans.findIndex((p) => p.id == user.plan);
+  if (i === -1) return -1;
   const plan = plans[i];
 
   let j = -1;
 
   for (var x = i + 1; x < plans.length; x++) {
+    if (plans[x].id === 'gold') continue;
     if (plan.amount + total >= plans[x].amount) j = x;
   }
 

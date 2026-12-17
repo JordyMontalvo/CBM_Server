@@ -45,6 +45,7 @@ function calculatePayments(user, tree) {
   let pay_standard = 0;
   let pay_business = 0;
   let pay_master = 0;
+  let pay_gold = 0;
 
   function total_pay(id, parent_id) {
     const node = tree.find(e => e.id == id);
@@ -62,6 +63,7 @@ function calculatePayments(user, tree) {
     pay_standard += 0.2 * val;
     pay_business += 0.3 * val;
     pay_master += 0.4 * val;
+    pay_gold += 0.45 * val;
 
     // Limitar recursión para evitar timeouts
     if (node.childs && node.childs.length > 0) {
@@ -78,7 +80,7 @@ function calculatePayments(user, tree) {
     });
   }
 
-  return { pay_basic, pay_standard, pay_business, pay_master };
+  return { pay_basic, pay_standard, pay_business, pay_master, pay_gold };
 }
 
 export default async (req, res) => {
@@ -131,18 +133,32 @@ export default async (req, res) => {
       Transaction.find({ user_id: user.id, virtual: true })
     ]);
 
-    // Procesar planes según afiliación
-    let processedPlans = [...plans];
-    if (affiliation && affiliation.status == 'approved') {
-      const planIndex = {
-        'pre-basic': 1,
-        'basic': 2,
-        'standard': 3,
-        'business': 4,
-        'master': 5
-      };
-      const removeCount = planIndex[affiliation.plan.id] || 0;
+    // Procesar planes según afiliación (clonar para no mutar el caché global)
+    let processedPlans = plans.map(p => ({ ...p }));
+    const planIndex = {
+      'pre-basic': 1,
+      'basic': 2,
+      'standard': 3,
+      'business': 4,
+      'master': 5,
+      'gold': 6,
+    };
+    const currentPlanId =
+      (affiliation && affiliation.status == 'approved' && affiliation.plan && affiliation.plan.id) ||
+      (user.plan && user.plan !== 'default' ? user.plan : null);
+
+    if (currentPlanId) {
+      const removeCount = planIndex[currentPlanId] || 0;
       processedPlans = processedPlans.slice(removeCount);
+    }
+
+    // Upgrade de Estrella (master) a Gold: solo paga la diferencia de US$ 1,000 ($1,500 - $500)
+    if (currentPlanId === 'master') {
+      processedPlans = processedPlans.map(p =>
+        p.id === 'gold'
+          ? { ...p, amount: 1000, kit: 0, is_upgrade: true, from_plan: 'master', full_amount: 1500 }
+          : p
+      );
     }
 
     // Calcular balances
@@ -182,12 +198,18 @@ export default async (req, res) => {
 
         // Calcular pagos de forma optimizada
         const payments = calculatePayments(user, treeData);
-        
-        processedPlans[0].pay = 0;
-        if (processedPlans[1]) processedPlans[1].pay = payments.pay_basic;
-        if (processedPlans[2]) processedPlans[2].pay = payments.pay_standard;
-        if (processedPlans[3]) processedPlans[3].pay = payments.pay_business;
-        if (processedPlans[4]) processedPlans[4].pay = payments.pay_master;
+
+        const payByPlan = {
+          'pre-basic': 0,
+          basic: payments.pay_basic,
+          standard: payments.pay_standard,
+          business: payments.pay_business,
+          master: payments.pay_master,
+          gold: payments.pay_gold,
+        };
+        processedPlans.forEach(p => {
+          if (p.id in payByPlan) p.pay = payByPlan[p.id];
+        });
       } catch (treeError) {
         console.error('Error procesando árbol:', treeError);
         // Continuar sin procesar el árbol si hay error
@@ -225,6 +247,10 @@ export default async (req, res) => {
       if (!plan) {
         clearTimeout(timeout);
         return res.json(error('Plan not found'));
+      }
+      if (Number(price) < Number(plan.amount)) {
+        clearTimeout(timeout);
+        return res.json(error(`El monto mínimo para el paquete ${plan.name} es $${plan.amount}`));
       }
 
       let transactions = [];

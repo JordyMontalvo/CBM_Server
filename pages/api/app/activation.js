@@ -91,6 +91,8 @@ export default async (req, res) => {
       // Promociones en tienda
       promotions: promoState.promotions || [],
       previous_eligible_amount: promoState.previousEligibleAmount || 0,
+      allow_one_each_per_100: Boolean(promoState.allowOneEachPer100),
+      total_used_promo_units: promoState.totalUsedUnits || 0,
     }))
   }
 

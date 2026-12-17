@@ -42,42 +42,49 @@ const pay = {
   standard: [0.2, 0.02, 0.02],
   business: [0.3, 0.02, 0.05, 0.01],
   master: [0.4, 0.02, 0.05, 0.01, 0.005],
+  gold: [0.45, 0.02, 0.05, 0.01, 0.005],
 };
 
 async function pay_bonus(id, arr, i, aff, amount, migration, plan, _id) {
+  if (!id) return;
   const user = users.find((e) => e.id == id);
   const node = tree.find((e) => e.id == id);
+  if (!user || !node) return;
 
   const virtual = user.activated ? false : true;
   const name = migration ? "migration bonus" : "affiliation bonus";
 
   if (user.plan != "default" && i <= user.n - 1) {
-    let p = plan != "basic" ? pay[user.plan][i] : 0.1;
+    const rates = pay[user.plan];
+    const p = plan != "basic" ? (rates && rates[i]) : 0.1;
 
-    const id = rand();
+    if (p && p > 0) {
+      const txId = rand();
 
-    await Transaction.insert({
-      id,
-      date: new Date(),
-      user_id: user.id,
-      type: "in",
-      value: p * amount,
-      name,
-      affiliation_id: aff.id,
-      virtual,
-      _user_id: _id,
-    });
+      await Transaction.insert({
+        id: txId,
+        date: new Date(),
+        user_id: user.id,
+        type: "in",
+        value: p * amount,
+        name,
+        affiliation_id: aff.id,
+        virtual,
+        _user_id: _id,
+      });
 
-    aff.transactions.push(id);
+      aff.transactions.push(txId);
+    }
   }
 
   if (i == 4 || !node.parent || plan == "basic") return;
 
-  pay_bonus(node.parent, arr, i + 1, aff, amount, migration, plan, _id);
+  await pay_bonus(node.parent, arr, i + 1, aff, amount, migration, plan, _id);
 }
 
 function total_pay(id, parent_id, aff) {
   const node = tree.find((e) => e.id == id);
+  if (!node) return;
   let _pay = 0;
   let r = 0;
 
@@ -92,6 +99,7 @@ function total_pay(id, parent_id, aff) {
   if (aff.plan.id == "standard") r = 0.2;
   if (aff.plan.id == "business") r = 0.3;
   if (aff.plan.id == "master") r = 0.4;
+  if (aff.plan.id == "gold") r = 0.45;
 
   _pay = _pay * r;
   aff.plan._pay += _pay;
@@ -334,33 +342,124 @@ const handler = async (req, res) => {
       await Affiliation.update({ id }, { status: "approved" });
 
       let user = await User.findOne({ id: affiliation.userId });
-      await User.update(
-        { id: user.id },
-        {
-          affiliated: true,
-          activated: true,  // Activación completa automática al afiliar
-          _activated: true, // Mantener sincronizado
-          affiliation_date: new Date(),
-          plan: affiliation.plan.id,
-          n: affiliation.plan.n,
-          affiliation_points: affiliation.plan.affiliation_points,
-        }
-      );
-      
-      await updateTotalPointsCascade(User, Tree, user.id);
+      const prevPlan = user.plan;
+      const isGold = affiliation.plan && affiliation.plan.id === "gold";
+      const isGoldUpgrade =
+        isGold && (prevPlan === "master" || affiliation.plan.is_upgrade === true);
+      const royaltyPoints = isGold ? (isGoldUpgrade ? 1000 : 1500) : 0;
 
-      const parent = await User.findOne({ id: user.parentId });
+      if (isGold) {
+        const goldUpdate = {
+          affiliated: true,
+          activated: true,
+          _activated: true,
+          affiliation_date: new Date(),
+          plan: "gold",
+          n: affiliation.plan.n || 5,
+          points: (Number(user.points) || 0) + royaltyPoints,
+        };
+        if (!isGoldUpgrade) {
+          goldUpdate.affiliation_points = 0;
+        }
+        await User.update({ id: user.id }, goldUpdate);
+      } else {
+        await User.update(
+          { id: user.id },
+          {
+            affiliated: true,
+            activated: true,  // Activación completa automática al afiliar
+            _activated: true, // Mantener sincronizado
+            affiliation_date: new Date(),
+            plan: affiliation.plan.id,
+            n: affiliation.plan.n,
+            affiliation_points: affiliation.plan.affiliation_points,
+          }
+        );
+      }
+
+      await updateTotalPointsCascade(User, Tree, user.id);
 
       // Cargar datos necesarios para pay_bonus
       tree = await Tree.find({});
       users = await User.find({});
 
-      if (user.plan == "default") {
+      if (!Array.isArray(affiliation.transactions)) {
+        affiliation.transactions = [];
+      }
+
+      if (isGold) {
+        // Compra directa Gold ($1,500): bono fijo de US$ 225 solo al patrocinador directo (sin importar su paquete)
+        if (!isGoldUpgrade) {
+          const directSponsor = users.find((e) => e.id == user.parentId);
+          if (directSponsor) {
+            const txId = rand();
+            await Transaction.insert({
+              id: txId,
+              date: new Date(),
+              user_id: directSponsor.id,
+              type: "in",
+              value: 225,
+              name: prevPlan === "default" ? "affiliation bonus" : "migration bonus",
+              affiliation_id: affiliation.id,
+              virtual: directSponsor.activated ? false : true,
+              _user_id: user.id,
+            });
+            affiliation.transactions.push(txId);
+          }
+        }
+        // Upgrade de Estrella a Gold ($1,000): no paga bono de afiliación a patrocinador ni niveles superiores
+
+        if (prevPlan == "default") {
+          tree.forEach((node) => {
+            const _user = users.find((e) => e.id == node.id);
+            if (_user) {
+              node.parentId = _user.parentId;
+              node.plan = _user.plan;
+            }
+          });
+
+          affiliation.plan._pay = 0;
+          const node = tree.find((e) => e.id == user.id);
+          if (node && Array.isArray(node.childs)) {
+            node.childs.forEach((_id) => {
+              total_pay(_id, node.id, affiliation);
+            });
+          }
+
+          if (affiliation.plan._pay) {
+            let _id = rand();
+            await Transaction.insert({
+              id: _id,
+              date: new Date(),
+              user_id: user.id,
+              type: "in",
+              value: affiliation.plan._pay,
+              name: "remaining",
+              virtual: false,
+            });
+            affiliation.transactions.push(_id);
+          }
+
+          if (affiliation.amounts && affiliation.amounts[1]) {
+            let _id = rand();
+            await Transaction.insert({
+              id: _id,
+              date: new Date(),
+              user_id: user.id,
+              type: "out",
+              value: affiliation.amounts[1],
+              name: "remaining",
+              virtual: false,
+            });
+            affiliation.transactions.push(_id);
+          }
+        }
+      } else if (prevPlan == "default") {
         const plan = affiliation.plan.id;
         const amount = affiliation.plan.amount;
 
         if (plan != "pre-basic") {
-          pay_bonus(
+          await pay_bonus(
             user.parentId,
             pay,
             0,
@@ -374,16 +473,20 @@ const handler = async (req, res) => {
 
         tree.forEach((node) => {
           const _user = users.find((e) => e.id == node.id);
-          node.parentId = _user.parentId;
-          node.plan = _user.plan;
+          if (_user) {
+            node.parentId = _user.parentId;
+            node.plan = _user.plan;
+          }
         });
 
         affiliation.plan._pay = 0;
         const node = tree.find((e) => e.id == user.id);
 
-        node.childs.forEach((_id) => {
-          total_pay(_id, node.id, affiliation);
-        });
+        if (node && Array.isArray(node.childs)) {
+          node.childs.forEach((_id) => {
+            total_pay(_id, node.id, affiliation);
+          });
+        }
 
         if (affiliation.plan._pay) {
           let _id = rand();
@@ -417,7 +520,7 @@ const handler = async (req, res) => {
         const amount = affiliation.plan.amount;
 
         if (plan != "pre-basic") {
-          pay_bonus(
+          await pay_bonus(
             user.parentId,
             pay,
             0,
@@ -432,7 +535,10 @@ const handler = async (req, res) => {
 
       await Affiliation.update(
         { id },
-        { transactions: affiliation.transactions }
+        {
+          transactions: affiliation.transactions,
+          ...(royaltyPoints > 0 ? { royalty_points: royaltyPoints } : {}),
+        }
       );
 
       // UPDATE STOCK
@@ -478,17 +584,26 @@ const handler = async (req, res) => {
 
     if (action == "revert") {
       const user = await User.findOne({ id: affiliation.userId });
+      const revertedRoyaltyPoints = Number(affiliation.royalty_points) || 0;
+      const revertedOffice = affiliation.office;
+      const revertedProducts = affiliation.products;
+      const transactions = affiliation.transactions || [];
+
       await Affiliation.delete({ id });
 
-      const transactions = affiliation.transactions;
-      for (let id of transactions) {
-        await Transaction.delete({ id });
+      for (let txId of transactions) {
+        await Transaction.delete({ id: txId });
       }
 
       const affiliations = await Affiliation.find({
         userId: user.id,
         status: "approved",
       });
+
+      const pointsPatch =
+        revertedRoyaltyPoints > 0
+          ? { points: Math.max(0, (Number(user.points) || 0) - revertedRoyaltyPoints) }
+          : {};
 
       if (affiliations.length) {
         affiliation = affiliations[affiliations.length - 1];
@@ -501,6 +616,7 @@ const handler = async (req, res) => {
             affiliation_date: affiliation.date,
             affiliation_points: affiliation.plan.affiliation_points,
             n: affiliation.plan.n,
+            ...pointsPatch,
           }
         );
         await updateTotalPointsCascade(User, Tree, user.id);
@@ -515,22 +631,23 @@ const handler = async (req, res) => {
             affiliation_date: null,
             affiliation_points: 0,
             n: 0,
+            ...pointsPatch,
           }
         );
         await updateTotalPointsCascade(User, Tree, user.id);
       }
 
       // UPDATE STOCK
-      const office_id = affiliation.office;
-      const products = affiliation.products;
-      const office = await Office.findOne({ id: office_id });
+      const office = await Office.findOne({ id: revertedOffice });
 
-      moveStock(office.products, products, 1);
+      if (office && Array.isArray(office.products) && revertedProducts) {
+        moveStock(office.products, revertedProducts, 1);
 
-      await Office.update(
-        { id: office_id },
-        { products: office.products }
-      );
+        await Office.update(
+          { id: revertedOffice },
+          { products: office.products }
+        );
+      }
     }
 
     return res.json(success());

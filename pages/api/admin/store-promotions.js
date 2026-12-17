@@ -1,5 +1,7 @@
 import db from "../../../components/db"
 import lib from "../../../components/lib"
+import { connectToDatabase } from "../../../lib/mongodb"
+import { getStorePromotionSettings } from "../../../lib/promotionsHelper"
 
 const { StorePromotion } = db
 const { midd, success, error, rand } = lib
@@ -21,8 +23,11 @@ export default async (req, res) => {
 
   if (req.method === 'GET') {
     try {
-      const promotions = await StorePromotion.find({});
-      return res.json(success({ promotions: promotions || [] }));
+      const [promotions, settings] = await Promise.all([
+        StorePromotion.find({}),
+        getStorePromotionSettings(),
+      ]);
+      return res.json(success({ promotions: promotions || [], settings }));
     } catch (err) {
       console.error('Error al listar promociones:', err);
       return res.json(error(err.message));
@@ -31,6 +36,23 @@ export default async (req, res) => {
 
   if (req.method === 'POST') {
     const { action, id, data } = req.body || {};
+
+    if (action === 'update_settings') {
+      const allow = Boolean(req.body.allow_one_each_per_100);
+      const { db: database } = await connectToDatabase();
+      await database.collection('store_settings').updateOne(
+        { id: 'store_promotions' },
+        {
+          $set: {
+            id: 'store_promotions',
+            allow_one_each_per_100: allow,
+            updated_at: new Date(),
+          },
+        },
+        { upsert: true }
+      );
+      return res.json(success({ settings: { allow_one_each_per_100: allow } }));
+    }
 
     if (action === 'create') {
       const { name, img, price, val, units_per_100, active } = data || {};
@@ -47,7 +69,7 @@ export default async (req, res) => {
 
       const units = parseInt(units_per_100, 10);
       if (isNaN(units) || units < 1) {
-        return res.json(error('Las unidades por cada US$100 deben ser un entero positivo (mínimo 1)'));
+        return res.json(error('El máximo de compras por socio debe ser un entero positivo (mínimo 1)'));
       }
 
       const promoId = rand();
@@ -104,7 +126,7 @@ export default async (req, res) => {
       if (units_per_100 !== undefined) {
         const units = parseInt(units_per_100, 10);
         if (isNaN(units) || units < 1) {
-          return res.json(error('Las unidades por tramo deben ser al menos 1'));
+          return res.json(error('El máximo de compras por socio debe ser al menos 1'));
         }
         updateData.units_per_100 = units;
       }

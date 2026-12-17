@@ -286,15 +286,29 @@ class Activation {
   }
 }
 
+const GOLD_PLAN = {
+  id: 'gold',
+  name: 'Gold',
+  amount: 1500,
+  kit: 0,
+  n: 5,
+  affiliation_points: 0,
+  products: [],
+}
+
 class Plan {
   async findOne(query) {
     const { db } = await require('../lib/mongodb').connectToDatabase()
     const plan   = await db.collection('plans').findOne(query)
+    if (!plan && query && query.id === 'gold') return { ...GOLD_PLAN }
     return plan
   }
   async find(query) {
     const { db } = await require('../lib/mongodb').connectToDatabase()
     const plans  = await db.collection('plans').find(query).toArray()
+    if ((!query || Object.keys(query).length === 0) && !plans.some(p => p && p.id === 'gold')) {
+      plans.push({ ...GOLD_PLAN })
+    }
     return plans
   }
 }

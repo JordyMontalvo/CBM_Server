@@ -76,6 +76,8 @@ const Invoice = async (req, res) => {
         planPrice = 300 // PREMIUM
       } else if (affiliation.plan && affiliation.plan.id === 'master') {
         planPrice = 500 // ESTRELLA
+      } else if (affiliation.plan && affiliation.plan.id === 'gold') {
+        planPrice = 1500 // GOLD
       } else {
         planPrice = 500 // Precio por defecto
       }
